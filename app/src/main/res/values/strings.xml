@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">AE4 - ABP1 Antonio Badilla</string>
+    <string name="cargando">Cargando...</string>
+    <string name="api_real">[API Real]</string>
+    <string name="simulado">[Simulado]</string>
+</resources>
