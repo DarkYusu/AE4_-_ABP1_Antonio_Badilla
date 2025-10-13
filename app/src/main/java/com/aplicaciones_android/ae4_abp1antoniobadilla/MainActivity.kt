@@ -33,15 +33,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var textViewCargando: TextView
     private lateinit var progressBar: ProgressBar
     private lateinit var fusedLocationClient: FusedLocationProviderClient
-    private val activityJob = Job()
-    private val activityScope = CoroutineScope(Dispatchers.Main + activityJob)
     private val REQUEST_LOCATION_PERMISSION = 100
-    private var reintentarClimaReal = false
-
-    // Cambia este valor por la duración real de tu GIF en milisegundos
-    private val DURACION_CARGA = 3000L // Ejemplo: 3 segundos
-
-    // Reemplaza el uso de 'by viewModels()' por ViewModelProvider para compatibilidad universal
     private lateinit var climaViewModel: ClimaViewModel
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,11 +51,17 @@ class MainActivity : AppCompatActivity() {
         textViewCargando = findViewById(R.id.textViewCargando)
         progressBar = findViewById(R.id.progressBar)
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
-
         climaViewModel = ViewModelProvider(this, ViewModelProvider.AndroidViewModelFactory.getInstance(application)).get(ClimaViewModel::class.java)
         climaViewModel.uiState.observe(this, Observer { state ->
             when (state) {
                 is ClimaUiState.Loading -> mostrarCarga(true)
+                is ClimaUiState.LoadingConProgreso -> {
+                    mostrarCarga(true)
+                    progressBar.isIndeterminate = false
+                    progressBar.max = 100
+                    progressBar.progress = state.progreso
+                    textViewCargando.text = "Cargando... ${state.progreso}%"
+                }
                 is ClimaUiState.Success -> {
                     mostrarCarga(false)
                     textViewSimulado.text = state.simulado
@@ -76,7 +74,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
-
         solicitarPermisoYObtenerUbicacion()
     }
 
@@ -91,7 +88,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun obtenerUbicacionYActualizarVM() {
         CoroutineScope(Dispatchers.Main).launch {
-            val ubicacion = withContext(Dispatchers.IO) { obtenerUbicacionActual() }
+            val ubicacion = obtenerUbicacionActual()
             climaViewModel.cargarClima(ubicacion)
         }
     }
@@ -102,7 +99,6 @@ class MainActivity : AppCompatActivity() {
             textViewSimulado.visibility = android.view.View.GONE
             textViewReal.visibility = android.view.View.GONE
             progressBar.visibility = android.view.View.VISIBLE
-            // Mostrar GIF animado durante la carga
             Glide.with(this)
                 .asGif()
                 .load(R.drawable.rickroll)
@@ -112,7 +108,6 @@ class MainActivity : AppCompatActivity() {
             textViewSimulado.visibility = android.view.View.VISIBLE
             textViewReal.visibility = android.view.View.VISIBLE
             progressBar.visibility = android.view.View.GONE
-            // Al terminar la carga, mostrar solo el primer frame del GIF (imagen estática)
             Glide.with(this)
                 .load(R.drawable.rickroll)
                 .frame(0)
@@ -120,18 +115,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-
     private suspend fun obtenerUbicacionActual(): Location? {
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
             ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            // Solicitar permisos si no están concedidos
-            reintentarClimaReal = true
             withContext(Dispatchers.Main) {
                 ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), REQUEST_LOCATION_PERMISSION)
             }
             return null
         }
-        // Intentar obtener la última ubicación conocida
         val lastLocation = suspendCancellableCoroutine<Location?> { cont ->
             fusedLocationClient.lastLocation.addOnSuccessListener { location ->
                 cont.resume(location)
@@ -140,7 +131,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (lastLocation != null) return lastLocation
-        // Si no hay ubicación reciente, solicitar una actualización activa
         return suspendCancellableCoroutine { cont ->
             val locationRequest = LocationRequest.Builder(1000L).setPriority(LocationRequest.PRIORITY_HIGH_ACCURACY).setMaxUpdates(1).build()
             val callback = object : LocationCallback() {
@@ -175,10 +165,5 @@ class MainActivity : AppCompatActivity() {
                 climaViewModel.cargarClima(null, permisoDenegado = true)
             }
         }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        activityJob.cancel() // Cancelar todas las coroutines asociadas a la actividad
     }
 }
